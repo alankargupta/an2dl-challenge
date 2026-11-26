@@ -1,0 +1,9 @@
+data/train/
+data/test/
+outputs/
+*.pt
+*.pth
+__pycache__/
+.ipynb_checkpoints/
+.DS_Store
+.venv/

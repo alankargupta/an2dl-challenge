@@ -1,3 +1,8 @@
+model:
+  name: convnestv2
+  pretrained: true
+  training_mode: full
+
 data:
   root: data
   train_csv: train.csv
@@ -15,4 +20,4 @@ train:
   debug: true 
   debug_epochs: 3         # test mode on local pc with only 1 epoch
 
-output_dir: outputs
+output_dir: outputs/convnext

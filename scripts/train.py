@@ -2,79 +2,219 @@ import os
 import pandas as pd
 import torch
 import torch.nn as nn
+import time
+
 from torch.utils.data import DataLoader
 from tqdm import tqdm
-
-from utils.data_utils import GalaxyDataset
+from timm.data import resolve_model_data_config
+from utils.data_utils import GalaxyDataset, get_transforms
 from utils.metrics import weighted_f1, report
-from models.model1 import build_model, NUM_CLASSES
+from utils.model_utils import build_model, NUM_CLASSES
 from scripts.eval import evaluate
+from sklearn.metrics import accuracy_score, f1_score
+from utils.plot_utils import save_training_plots
 
+best_f1 = -1.0
+history = []
 
 def get_device():
     if torch.cuda.is_available():
-        return "cuda"   # Kaggle GPU
+        return "cuda"
     if torch.backends.mps.is_available():
-        return "mps"    # Mac
+        return "mps"
     return "cpu"
 
-
 def train(cfg):
-    d, t = cfg["data"], cfg["train"]
+    d = cfg["data"]
+    t = cfg["train"]
+    m = cfg["model"]
+
     device = get_device()
+
+    print(f"Device: {device}")
+    print(f"Model: {m['name']}")
+
+    # Reproducibility
+    torch.manual_seed(d["seed"])
+
+    if device == "cuda":
+        torch.cuda.manual_seed_all(d["seed"])
+
+    # Dataset paths
     splits_dir = os.path.join(d["root"], d["splits_dir"])
     img_dir = os.path.join(d["root"], d["train_img_dir"])
 
+    # Load dataset splits
     train_df = pd.read_csv(os.path.join(splits_dir, "train_split.csv"))
+
     val_df = pd.read_csv(os.path.join(splits_dir, "val_split.csv"))
 
-    # Class weights: rare classes count more in the loss (computed on the full train split)
-    counts = torch.bincount(torch.tensor(train_df["label"].values), minlength=NUM_CLASSES)
-    class_weights = (len(train_df) / (NUM_CLASSES * counts)).float().to(device)
+    # Remove identified noise images
+    removed_path = os.path.join(d["root"], "removed_ids.csv")
 
+    if os.path.isfile(removed_path):
+        removed_df = pd.read_csv(removed_path, dtype={"id": str})
+        removed_ids = set(removed_df["id"].dropna().str.strip().str.replace(r"\.png$", "", regex=True))
+        train_before = len(train_df)
+        val_before = len(val_df)
+        train_df = train_df[~train_df["id"].isin(removed_ids)].reset_index(drop=True)
+        val_df = val_df[~val_df["id"].isin(removed_ids)].reset_index(drop=True)
+        print(f"Noise IDs: {len(removed_ids)}")
+        print(f"Removed training images: "f"{train_before - len(train_df)}")
+        print(f"Removed validation images: "f"{val_before - len(val_df)}")
+        print("Clean training class distribution:")
+        print(train_df["label"].value_counts().sort_index())
+    else:
+        print("No removed_ids.csv found")
+
+    # Compute class weights on the full training split
+    counts = torch.bincount(torch.tensor(train_df["label"].values), minlength=NUM_CLASSES)
+
+    assert (counts > 0).all(), "Missing training classes"
+
+    alpha = t.get("class_weight_alpha", 1.0)
+
+    class_weights = (len(train_df) / (NUM_CLASSES * counts)).float().pow(alpha).to(device)
+
+    print("Class weight alpha:", alpha)
+    print("Class weights:", class_weights.cpu().tolist())
+
+    # Debug mode
     epochs = t["epochs"]
+
     if t["debug"]:
         train_df = train_df.sample(64, random_state=d["seed"])
         val_df = val_df.sample(32, random_state=d["seed"])
         epochs = t["debug_epochs"]
 
-    train_loader = DataLoader(GalaxyDataset(train_df, img_dir, train=True),
-                              batch_size=t["batch_size"], shuffle=True, num_workers=2)
-    val_loader = DataLoader(GalaxyDataset(val_df, img_dir),
-                            batch_size=t["batch_size"], num_workers=2)
+    print(f"Training samples: {len(train_df)}")
+    print(f"Validation samples: {len(val_df)}")
 
-    model = build_model().to(device)
+    # Build model
+    model = build_model(model_name=m["name"], pretrained=m["pretrained"]).to(device)
+
+    # Configure training strategy
+    mode = m.get("training_mode", "full")
+
+    if m["name"] == "dinov3" and mode != "full":
+        from models.dinov3 import configure_training
+        model = configure_training(model, mode)
+    elif mode != "full":
+        raise ValueError(f"Unsupported training mode: {mode}")
+
+    print(f"Training mode: {mode}")
+
+    # Model-specific preprocessing
+    data_config = resolve_model_data_config(model)
+
+    print("Data configuration:", data_config)
+
+    train_transform = get_transforms(train=True, data_config=data_config)
+
+    val_transform = get_transforms(train=False, data_config=data_config)
+
+    # Datasets
+    train_dataset = GalaxyDataset(df=train_df, img_dir=img_dir, transform=train_transform)
+
+    val_dataset = GalaxyDataset(df=val_df, img_dir=img_dir, transform=val_transform)
+
+    # DataLoaders
+    num_workers = t.get("num_workers", 2)
+
+    train_loader = DataLoader(train_dataset, batch_size=t["batch_size"], shuffle=True, num_workers=num_workers, pin_memory=(device == "cuda"))
+
+    val_loader = DataLoader(val_dataset, batch_size=t["batch_size"], shuffle=False, num_workers=num_workers, pin_memory=(device == "cuda"))
+
+    # Loss function
     criterion = nn.CrossEntropyLoss(weight=class_weights, label_smoothing=t["label_smoothing"])
-    optimizer = torch.optim.AdamW(model.parameters(), lr=t["lr"], weight_decay=0.05)
+
+    # Optimizer
+    optimizer = torch.optim.AdamW(
+        filter(lambda p: p.requires_grad, model.parameters()), lr=t["lr"], weight_decay=0.05)
+
+    # Learning rate scheduler
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
 
+    # Checkpoint directory
     ckpt_dir = os.path.join(cfg["output_dir"], "checkpoints")
-    os.makedirs(ckpt_dir, exist_ok=True)
-    best_f1 = -1.0  # so the first epoch is always saved
 
+    os.makedirs(ckpt_dir, exist_ok=True)
+
+    best_f1 = -1.0
+
+    
+    # Training loop
     for epoch in range(1, epochs + 1):
-        # --- train ---
-        model.train()
+        epoch_start = time.perf_counter()
+        current_lr = optimizer.param_groups[0]["lr"]
+        if device == "cuda":
+            torch.cuda.reset_peak_memory_stats()
+        if mode == "linear":
+            model.eval()
+            model.get_classifier().train()
+        else:
+            model.train()
         total_loss = 0.0
+        correct = 0
+        total_samples = 0
         for imgs, labels in tqdm(train_loader, desc=f"Epoch {epoch}/{epochs} train"):
-            imgs, labels = imgs.to(device), labels.to(device)
-            optimizer.zero_grad()
-            loss = criterion(model(imgs), labels)
+            imgs = imgs.to(device, non_blocking=(device == "cuda"))
+            labels = labels.to(device, non_blocking=(device == "cuda"))
+            optimizer.zero_grad(set_to_none=True)
+            logits = model(imgs)
+            loss = criterion(logits, labels)
             loss.backward()
             optimizer.step()
             total_loss += loss.item()
+            predictions = logits.detach().argmax(dim=1)
+            correct += (predictions == labels).sum().item()
+            total_samples += labels.size(0)
+        train_loss = total_loss / len(train_loader)
+        train_accuracy = correct / total_samples
+        train_seconds = (time.perf_counter() - epoch_start)
         scheduler.step()
-
-        # --- validate ---
+        # Validation
+        val_start = time.perf_counter()
         y_true, y_pred = evaluate(model, val_loader, device)
+        val_seconds = (time.perf_counter() - val_start)
+        val_accuracy = accuracy_score(y_true, y_pred)
         f1 = weighted_f1(y_true, y_pred)
-        print(f"Epoch {epoch}: loss {total_loss / len(train_loader):.4f}  val F1 {f1:.4f}")
+        macro_f1 = f1_score(y_true, y_pred, labels=list(range(NUM_CLASSES)), average="macro", zero_division=0)
+        peak_vram_mb = (
+            torch.cuda.max_memory_allocated() / 1024**2
+            if device == "cuda"
+            else None
+        )
 
+        # Store epoch metrics
+        history.append({
+            "epoch": epoch,
+            "train_loss": train_loss,
+            "train_accuracy": train_accuracy,
+            "val_accuracy": val_accuracy,
+            "val_weighted_f1": f1,
+            "val_macro_f1": macro_f1,
+            "lr": current_lr,
+            "train_seconds": train_seconds,
+            "val_seconds": val_seconds,
+            "peak_vram_mb": peak_vram_mb
+        })
+
+        print(f"Epoch {epoch}/{epochs} | "f"Loss: {train_loss:.4f} | "f"Train Acc: {train_accuracy:.4f} | "f"Val Acc: {val_accuracy:.4f} | "f"Weighted F1: {f1:.4f} | "f"Macro F1: {macro_f1:.4f}")
+
+        # Save best model
         if f1 > best_f1:
             best_f1 = f1
-            best_true, best_pred = y_true, y_pred
-            torch.save(model.state_dict(), os.path.join(ckpt_dir, "best.pt"))
-            print("  saved new best model")
+            best_true = y_true
+            best_pred = y_pred
+            torch.save(model.state_dict(), os.path.join(ckpt_dir, "best.pt") )
+            print("Saved new best model")
 
-    print(f"Best val weighted F1: {best_f1:.4f}")
+        # Update metrics and plots after every epoch
+        save_training_plots( history=history, output_dir=cfg["output_dir"], y_true=best_true, y_pred=best_pred, model_name=m["name"])
+
+    print(f"Best validation weighted F1: {best_f1:.4f}")
+    report(best_true, best_pred)
+    print(f"Plots and metrics saved to "f"{cfg['output_dir']}")
+    print(f"Best validation weighted F1: {best_f1:.4f}")
     report(best_true, best_pred)

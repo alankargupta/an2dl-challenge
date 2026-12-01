@@ -3,7 +3,7 @@ from PIL import Image
 from torch.utils.data import Dataset
 from torchvision import transforms
 
-IMG_SIZE = 224
+IMG_SIZE = 256  # native resolution, no downscaling
 EXT = ".png"
 MEAN = [0.485, 0.456, 0.406]  # ImageNet values, because the model was pre-trained on ImageNet
 STD = [0.229, 0.224, 0.225]
@@ -12,7 +12,7 @@ STD = [0.229, 0.224, 0.225]
 def get_transforms(train):
     if train:
         return transforms.Compose([
-            transforms.RandomResizedCrop(IMG_SIZE, scale=(0.8, 1.0)),  # light zoom
+            transforms.RandomResizedCrop(IMG_SIZE, scale=(0.7, 1.0), ratio=(1.0, 1.0)),  # zoom, but never stretch
             transforms.RandomHorizontalFlip(),
             transforms.RandomVerticalFlip(),
             transforms.RandomRotation(180),  # galaxies have no "up"
@@ -20,8 +20,7 @@ def get_transforms(train):
             transforms.Normalize(MEAN, STD),
         ])
     return transforms.Compose([
-        transforms.Resize(IMG_SIZE),
-        transforms.ToTensor(),
+        transforms.ToTensor(),  # images are already 256x256
         transforms.Normalize(MEAN, STD),
     ])
 

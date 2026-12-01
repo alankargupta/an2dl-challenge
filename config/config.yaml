@@ -13,6 +13,6 @@ train:
   lr: 1.0e-4
   label_smoothing: 0.1
   debug: true 
-  debug_epochs: 3         # test mode on local pc with only 1 epoch
+  debug_epochs: 1         # test mode on local pc with only 1 epoch
 
 output_dir: outputs

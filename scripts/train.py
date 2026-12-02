@@ -22,6 +22,7 @@ def get_device():
 def train(cfg):
     d, t = cfg["data"], cfg["train"]
     device = get_device()
+    use_amp = device == "cuda"  # mixed precision only on the Kaggle GPU
     splits_dir = os.path.join(d["root"], d["splits_dir"])
     img_dir = os.path.join(d["root"], d["train_img_dir"])
 
@@ -39,14 +40,15 @@ def train(cfg):
         epochs = t["debug_epochs"]
 
     train_loader = DataLoader(GalaxyDataset(train_df, img_dir, train=True),
-                              batch_size=t["batch_size"], shuffle=True, num_workers=2)
+                              batch_size=t["batch_size"], shuffle=True, num_workers=4)
     val_loader = DataLoader(GalaxyDataset(val_df, img_dir),
-                            batch_size=t["batch_size"], num_workers=2)
+                            batch_size=t["batch_size"], num_workers=4)
 
     model = build_model().to(device)
     criterion = nn.CrossEntropyLoss(weight=class_weights, label_smoothing=t["label_smoothing"])
     optimizer = torch.optim.AdamW(model.parameters(), lr=t["lr"], weight_decay=0.05)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     ckpt_dir = os.path.join(cfg["output_dir"], "checkpoints")
     os.makedirs(ckpt_dir, exist_ok=True)
@@ -56,12 +58,14 @@ def train(cfg):
         # --- train ---
         model.train()
         total_loss = 0.0
-        for imgs, labels in tqdm(train_loader, desc=f"Epoch {epoch}/{epochs} train"):
+        for imgs, labels in tqdm(train_loader, desc=f"Epoch {epoch}/{epochs} train", mininterval=30):
             imgs, labels = imgs.to(device), labels.to(device)
             optimizer.zero_grad()
-            loss = criterion(model(imgs), labels)
-            loss.backward()
-            optimizer.step()
+            with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=use_amp):
+                loss = criterion(model(imgs), labels)
+            scaler.scale(loss).backward()
+            scaler.step(optimizer)
+            scaler.update()
             total_loss += loss.item()
         scheduler.step()
 

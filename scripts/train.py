@@ -127,10 +127,50 @@ def train(cfg):
 
     # Loss function
     criterion = nn.CrossEntropyLoss(weight=class_weights, label_smoothing=t["label_smoothing"])
+    
+    # Discriminative learning rates
+    head = model.get_classifier()
 
-    # Optimizer
+    head_ids = {
+        id(p) for p in head.parameters()
+    }
+
+    backbone_params = [
+        p for p in model.parameters()
+        if p.requires_grad and id(p) not in head_ids
+    ]
+
+    head_params = [
+        p for p in head.parameters()
+        if p.requires_grad
+    ]
+
+    backbone_lr = float(t.get("backbone_lr", t["lr"]))
+    head_lr = float(t.get("head_lr", t["lr"]))
+
     optimizer = torch.optim.AdamW(
-        filter(lambda p: p.requires_grad, model.parameters()), lr=t["lr"], weight_decay=0.05)
+        [
+            {
+                "params": backbone_params,
+                "lr": backbone_lr,
+                "name": "backbone"
+            },
+            {
+                "params": head_params,
+                "lr": head_lr,
+                "name": "head"
+            }
+        ],
+        weight_decay=0.05
+    )
+
+    for group in optimizer.param_groups:
+        print(
+            f"Optimizer group: {group['name']} | "
+            f"LR: {group['lr']:.2e} | "
+            f"Parameters: "
+            f"{sum(p.numel() for p in group['params']):,}"
+        )
 
     # Learning rate scheduler
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
@@ -147,6 +187,7 @@ def train(cfg):
     for epoch in range(1, epochs + 1):
         epoch_start = time.perf_counter()
         current_lr = optimizer.param_groups[0]["lr"]
+        current_head_lr = optimizer.param_groups[-1]["lr"]
         if device == "cuda":
             torch.cuda.reset_peak_memory_stats()
         if mode == "linear":
@@ -195,6 +236,8 @@ def train(cfg):
             "val_weighted_f1": f1,
             "val_macro_f1": macro_f1,
             "lr": current_lr,
+            "backbone_lr": current_lr,
+            "head_lr": current_head_lr,
             "train_seconds": train_seconds,
             "val_seconds": val_seconds,
             "peak_vram_mb": peak_vram_mb

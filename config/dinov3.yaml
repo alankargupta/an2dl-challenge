@@ -1,25 +1,27 @@
 model:
   name: dinov3
   pretrained: true
-  training_mode: partial
+  training_mode: full
 
 data:
   root: data
   train_csv: train.csv
   train_img_dir: train
   test_img_dir: test
-  splits_dir: splits
+  splits_dir: splits  
   val_fraction: 0.2
   seed: 42
 
 train:
   batch_size: 32
-  epochs: 10
+  epochs: 30
   lr: 2.0e-4
+  backbone_lr: 1.0e-4
+  head_lr: 1.0e-3
   label_smoothing: 0.1
   class_weight_alpha: 0.5
   num_workers: 2
   debug: false
   debug_epochs: 3
   
-output_dir: outputs/dinov3/baseline_05_clean_bs16
+output_dir: outputs/dinov3/baseline_13_coloraug_full

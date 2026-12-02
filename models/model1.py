@@ -1,6 +1,6 @@
 import timm
 
-MODEL_NAME = "convnextv2_base.fcmae_ft_in22k_in1k"
+MODEL_NAME = "tf_efficientnetv2_s.in21k_ft_in1k"
 NUM_CLASSES = 10
 
 

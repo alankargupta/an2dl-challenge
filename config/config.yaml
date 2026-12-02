@@ -1,18 +1,18 @@
 data:
-  root: data
-  train_csv: train.csv
-  train_img_dir: train
-  test_img_dir: test
-  splits_dir: splits
+  root: .
+  train_csv: ../an2dl2627/train.csv
+  train_img_dir: ../an2dl2627/train
+  test_img_dir: ../an2dl2627/test
+  splits_dir: data/splits
   val_fraction: 0.2
   seed: 42
 
 train:
   batch_size: 8
-  epochs: 30
+  epochs: 10
   lr: 1.0e-4
   label_smoothing: 0.1
-  debug: true 
+  debug: false
   debug_epochs: 3         # test mode on local pc with only 1 epoch
 
 output_dir: outputs

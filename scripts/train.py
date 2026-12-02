@@ -39,13 +39,33 @@ def train(cfg):
         epochs = t["debug_epochs"]
 
     train_loader = DataLoader(GalaxyDataset(train_df, img_dir, train=True),
-                              batch_size=t["batch_size"], shuffle=True, num_workers=2)
+                              batch_size=t["batch_size"], shuffle=True, num_workers=0)
     val_loader = DataLoader(GalaxyDataset(val_df, img_dir),
-                            batch_size=t["batch_size"], num_workers=2)
+                            batch_size=t["batch_size"], num_workers=0)
 
     model = build_model().to(device)
-    criterion = nn.CrossEntropyLoss(weight=class_weights, label_smoothing=t["label_smoothing"])
-    optimizer = torch.optim.AdamW(model.parameters(), lr=t["lr"], weight_decay=0.05)
+    
+    # Different learning rates for backbone and classifier
+    optimizer = torch.optim.AdamW(
+        [
+            {
+                "params": [p for name, p in model.named_parameters()
+                        if not name.startswith("classifier.")],
+                "lr": 1e-5  # Smaller LR: preserve pretrained features
+            },
+            {
+                "params": model.classifier.parameters(),
+                "lr": 1e-4  # Higher LR: train the new classifier faster
+            }
+        ],
+        weight_decay=0.05
+    )
+
+    criterion = nn.CrossEntropyLoss(
+        weight=class_weights,
+        label_smoothing=t["label_smoothing"]
+    )
+
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
 
     ckpt_dir = os.path.join(cfg["output_dir"], "checkpoints")

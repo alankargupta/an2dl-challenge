@@ -2,7 +2,7 @@ import os
 import pandas as pd
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, ConcatDataset
 from tqdm import tqdm
 
 from utils.data_utils import GalaxyDataset
@@ -25,11 +25,21 @@ def train(cfg):
     use_amp = device == "cuda"  # mixed precision only on the Kaggle GPU
     splits_dir = os.path.join(d["root"], d["splits_dir"])
     img_dir = os.path.join(d["root"], d["train_img_dir"])
+    test_dir = os.path.join(d["root"], d["test_img_dir"])
 
     train_df = pd.read_csv(os.path.join(splits_dir, "train_split.csv"))
     val_df = pd.read_csv(os.path.join(splits_dir, "val_split.csv"))
 
-    # Class weights: rare classes count more in the loss (computed on the full train split)
+    # Optional pseudo-labels: confident test predictions used as extra training data
+    pseudo_df = None
+    if t.get("pseudo_csv"):
+        pseudo_df = pd.read_csv(t["pseudo_csv"])
+        n_max = t.get("pseudo_max", 4000)  # cap, otherwise epochs get much longer
+        if len(pseudo_df) > n_max:
+            pseudo_df = pseudo_df.sample(n_max, random_state=d["seed"])
+        print(f"Using {len(pseudo_df)} pseudo-labeled test images")
+
+    # Class weights: rare classes count more in the loss (computed on the real train split only)
     counts = torch.bincount(torch.tensor(train_df["label"].values), minlength=NUM_CLASSES)
     class_weights = (len(train_df) / (NUM_CLASSES * counts)).float().to(device)
 
@@ -37,10 +47,16 @@ def train(cfg):
     if t["debug"]:
         train_df = train_df.sample(64, random_state=d["seed"])
         val_df = val_df.sample(32, random_state=d["seed"])
+        if pseudo_df is not None:
+            pseudo_df = pseudo_df.head(32)
         epochs = t["debug_epochs"]
 
-    train_loader = DataLoader(GalaxyDataset(train_df, img_dir, train=True),
-                              batch_size=t["batch_size"], shuffle=True, num_workers=4)
+    train_set = GalaxyDataset(train_df, img_dir, train=True)
+    if pseudo_df is not None:
+        # pseudo images live in the test folder, so they get their own dataset
+        train_set = ConcatDataset([train_set, GalaxyDataset(pseudo_df, test_dir, train=True)])
+
+    train_loader = DataLoader(train_set, batch_size=t["batch_size"], shuffle=True, num_workers=4)
     val_loader = DataLoader(GalaxyDataset(val_df, img_dir),
                             batch_size=t["batch_size"], num_workers=4)
 

@@ -11,13 +11,14 @@ MEAN = [0.485, 0.456, 0.406]  # ImageNet values, because the model was pre-train
 STD = [0.229, 0.224, 0.225]
 
 
-class GrayWorld:
-    # White balance: scale R, G, B so all three have the same average.
-    # Removes colour tints (green, magenta, ...). Used for train, val AND test.
+class ChannelGain:
+    # Scale R, G, B separately, to imitate the colour tints in the test set
+    def __init__(self, low=0.6, high=1.4):
+        self.low, self.high = low, high
+
     def __call__(self, x):
-        means = x.mean(dim=(1, 2), keepdim=True)
-        x = x * (means.mean() / (means + 1e-6))
-        return x.clamp(0, 1)
+        gains = torch.empty(3, 1, 1).uniform_(self.low, self.high)
+        return (x * gains).clamp(0, 1)
 
 
 class FakeArtifact:
@@ -52,16 +53,15 @@ def get_transforms(train):
             transforms.RandomResizedCrop(IMG_SIZE, scale=(0.7, 1.0), ratio=(1.0, 1.0)),  # zoom, but never stretch
             transforms.RandomHorizontalFlip(),
             transforms.RandomVerticalFlip(),
-            transforms.RandomRotation(180),  # any angle from -180 to +180, galaxies have no "up"
-            transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.3, hue=0.05),
+            transforms.RandomRotation(180),  # galaxies have no "up"
+            transforms.ColorJitter(brightness=0.3, contrast=0.3, saturation=0.4, hue=0.1),
             transforms.ToTensor(),
+            ChannelGain(),
             FakeArtifact(p=0.2),
-            GrayWorld(),
             transforms.Normalize(MEAN, STD),
         ])
     return transforms.Compose([
         transforms.ToTensor(),  # images are already 256x256
-        GrayWorld(),
         transforms.Normalize(MEAN, STD),
     ])
 

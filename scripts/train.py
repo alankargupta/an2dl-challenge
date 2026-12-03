@@ -30,8 +30,14 @@ def train(cfg):
 
     # Class weights: rare classes count more in the loss (computed on the full train split)
     counts = torch.bincount(torch.tensor(train_df["label"].values), minlength=NUM_CLASSES)
-    class_weights = (len(train_df) / (NUM_CLASSES * counts)).float().to(device)
+    #class_weights = (len(train_df) / (NUM_CLASSES * counts)).float().to(device)
 
+    #use less aggressive class weights to avoid overfitting on rare classes
+    class_weights = torch.sqrt(len(train_df) / (NUM_CLASSES * counts))
+
+    class_weights = class_weights / class_weights.mean()
+
+    class_weights = class_weights.to(device)    
     epochs = t["epochs"]
     if t["debug"]:
         train_df = train_df.sample(64, random_state=d["seed"])

@@ -9,21 +9,60 @@ MEAN = [0.485, 0.456, 0.406]  # ImageNet values, because the model was pre-train
 STD = [0.229, 0.224, 0.225]
 
 
+
 def get_transforms(train):
+
     if train:
         return transforms.Compose([
-            transforms.RandomResizedCrop(IMG_SIZE, scale=(0.8, 1.0)),  # light zoom
-            transforms.RandomHorizontalFlip(),
-            transforms.RandomVerticalFlip(),
-            transforms.RandomRotation(180),  # galaxies have no "up"
+
+            # Random crop: slightly different framing
+            transforms.RandomResizedCrop(
+                IMG_SIZE,
+                scale=(0.85, 1.0)
+            ),
+
+            # Random horizontal and vertical flips
+            transforms.RandomHorizontalFlip(p=0.5),
+            transforms.RandomVerticalFlip(p=0.5),
+
+            # Random rotation between -180 and +180 degrees
+            transforms.RandomRotation(degrees=180),
+
+            # Slight brightness and contrast variations
+            # Applied only to some images
+            transforms.RandomApply(
+                [
+                    transforms.ColorJitter(
+                        brightness=0.10,
+                        contrast=0.10
+                    )
+                ],
+                p=0.3
+            ),
+
+            # Convert image to tensor
             transforms.ToTensor(),
-            transforms.Normalize(MEAN, STD),
+
+            # Randomly erase a small region
+            # Applied with low probability
+            transforms.RandomErasing(
+                p=0.10,
+                scale=(0.01, 0.03),
+                ratio=(0.5, 2.0),
+                value=0.0
+            ),
+
+            # Normalize using ImageNet statistics
+            transforms.Normalize(MEAN, STD)
         ])
-    return transforms.Compose([
-        transforms.Resize(IMG_SIZE),
-        transforms.ToTensor(),
-        transforms.Normalize(MEAN, STD),
-    ])
+
+    else:
+        return transforms.Compose([
+            transforms.Resize(IMG_SIZE),
+            transforms.ToTensor(),
+            transforms.Normalize(MEAN, STD)
+        ])
+
 
 
 class GalaxyDataset(Dataset):

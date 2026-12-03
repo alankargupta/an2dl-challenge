@@ -2,6 +2,7 @@ import os
 import pandas as pd
 import torch
 import torch.nn as nn
+from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
@@ -9,6 +10,8 @@ from utils.data_utils import GalaxyDataset
 from utils.metrics import weighted_f1, report
 from models.model1 import build_model, NUM_CLASSES
 from scripts.eval import evaluate
+
+EMA_DECAY = 0.998  # EMA weights = average over roughly the last 1 / (1 - 0.998) = 500 steps (~5 epochs)
 
 
 def get_device():
@@ -19,15 +22,30 @@ def get_device():
     return "cpu"
 
 
+def load_split(cfg):
+    # fold = None -> the fixed 80/20 split, saved as best.pt (same as before)
+    # fold = k    -> fold k of folds.csv is validation, the other 4 folds are training, saved as fold{k}.pt
+    d = cfg["data"]
+    splits_dir = os.path.join(d["root"], d["splits_dir"])
+    fold = cfg["train"].get("fold")
+    if fold is None:
+        train_df = pd.read_csv(os.path.join(splits_dir, "train_split.csv"))
+        val_df = pd.read_csv(os.path.join(splits_dir, "val_split.csv"))
+        return train_df, val_df, "best.pt"
+    folds = pd.read_csv(os.path.join(splits_dir, "folds.csv"))
+    train_df = folds[folds["fold"] != fold]
+    val_df = folds[folds["fold"] == fold]
+    return train_df, val_df, f"fold{fold}.pt"
+
+
 def train(cfg):
     d, t = cfg["data"], cfg["train"]
     device = get_device()
     use_amp = device == "cuda"  # mixed precision only on the Kaggle GPU
-    splits_dir = os.path.join(d["root"], d["splits_dir"])
     img_dir = os.path.join(d["root"], d["train_img_dir"])
 
-    train_df = pd.read_csv(os.path.join(splits_dir, "train_split.csv"))
-    val_df = pd.read_csv(os.path.join(splits_dir, "val_split.csv"))
+    train_df, val_df, ckpt_name = load_split(cfg)
+    print(f"Training {ckpt_name}: train {len(train_df)}  val {len(val_df)}")
 
     # Class weights: rare classes count more in the loss (computed on the full train split)
     counts = torch.bincount(torch.tensor(train_df["label"].values), minlength=NUM_CLASSES)
@@ -45,6 +63,9 @@ def train(cfg):
                             batch_size=t["batch_size"], num_workers=4)
 
     model = build_model().to(device)
+    # EMA: a second copy of the model whose weights are a running average of the trained weights.
+    # It is smoother than the raw model, usually generalises a bit better, and is what we save.
+    ema = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(EMA_DECAY), use_buffers=True)
     criterion = nn.CrossEntropyLoss(weight=class_weights, label_smoothing=t["label_smoothing"])
     optimizer = torch.optim.AdamW(model.parameters(), lr=t["lr"], weight_decay=0.05)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
@@ -66,19 +87,22 @@ def train(cfg):
             scaler.scale(loss).backward()
             scaler.step(optimizer)
             scaler.update()
+            ema.update_parameters(model)  # update the EMA weights after every step
             total_loss += loss.item()
         scheduler.step()
 
-        # --- validate ---
-        y_true, y_pred = evaluate(model, val_loader, device)
-        f1 = weighted_f1(y_true, y_pred)
-        print(f"Epoch {epoch}: loss {total_loss / len(train_loader):.4f}  val F1 {f1:.4f}")
+        # --- validate (raw model only printed for comparison, the EMA model decides what is saved) ---
+        _, raw_pred = evaluate(model, val_loader, device)
+        y_true, y_pred = evaluate(ema.module, val_loader, device)
+        raw_f1, f1 = weighted_f1(y_true, raw_pred), weighted_f1(y_true, y_pred)
+        print(f"Epoch {epoch}: loss {total_loss / len(train_loader):.4f}  "
+              f"val F1 raw {raw_f1:.4f}  EMA {f1:.4f}")
 
         if f1 > best_f1:
             best_f1 = f1
             best_true, best_pred = y_true, y_pred
-            torch.save(model.state_dict(), os.path.join(ckpt_dir, "best.pt"))
-            print("  saved new best model")
+            torch.save(ema.module.state_dict(), os.path.join(ckpt_dir, ckpt_name))
+            print(f"  saved new best EMA model to {ckpt_name}")
 
-    print(f"Best val weighted F1: {best_f1:.4f}")
+    print(f"Best val weighted F1 (EMA, {ckpt_name}): {best_f1:.4f}")
     report(best_true, best_pred)

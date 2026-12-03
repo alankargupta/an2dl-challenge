@@ -76,6 +76,7 @@ def embed(model, paths, device, batch_size=32):
     for i in range(0, len(paths), batch_size):
         imgs = []
         for p in paths[i:i + batch_size]:
+            print(p)
             im = Image.open(p).convert("RGB")
             if RESIZE:
                 im = im.resize((RESIZE, RESIZE), Image.BILINEAR)

@@ -34,7 +34,7 @@ def get_transforms(train):
                 [
                     transforms.ColorJitter(
                         brightness=0.10,
-                        contrast=0.10
+                        contrast=0.30
                     )
                 ],
                 p=0.3

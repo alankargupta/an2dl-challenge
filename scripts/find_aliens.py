@@ -73,6 +73,8 @@ def embed(model, paths, device, batch_size=32):
     mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
     std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
     feats = []
+    print("embed", paths)
+
     for i in range(0, len(paths), batch_size):
         imgs = []
         for p in paths[i:i + batch_size]:
@@ -98,6 +100,7 @@ def get_features(paths, out_dir):
             return feats
     device = get_device()
     model = timm.create_model(MODEL_NAME, pretrained=True, num_classes=0).to(device).eval()
+    print("feat", paths)
     feats = embed(model, paths, device)
     torch.save(feats, cache)
     return feats
@@ -185,6 +188,7 @@ def find_aliens():
 
     df = pd.read_csv(os.path.join(d["root"], d["train_csv"]))
     paths = [os.path.join(img_dir, i + ext) for i in df["id"]]
+    print("*****", paths)
 
     feats = get_features(paths, out_dir)
     X = StandardScaler().fit_transform(feats.numpy())

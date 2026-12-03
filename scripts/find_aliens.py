@@ -173,7 +173,7 @@ def make_sheets(df, img_dir, out_dir, ext, score_col, prefix):
 
 
 # ----------------------------------------------------------------------------
-def main():
+def find_aliens():
     with open("config/config.yaml") as f:
         cfg = yaml.safe_load(f)
     d = cfg["data"]

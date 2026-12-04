@@ -91,7 +91,7 @@ def embed(model, paths, device, batch_size=32):
 
 
 def get_features(paths, out_dir):
-    cache = os.path.join(out_dir, f"feats_{MODEL_NAME.split('.')[0]}_{RESIZE}.pt")
+    cache = os.path.join("/kaggle/input/models/alankargupta22/first-alien/pytorch/default/1", f"feats_{MODEL_NAME.split('.')[0]}_{RESIZE}.pt")
     if os.path.exists(cache):
         feats = torch.load(cache)
         if len(feats) == len(paths):
@@ -191,7 +191,7 @@ def find_aliens(cfg):
     paths = [os.path.join(img_dir, i + ext) for i in df["id"]]
     print("*****", paths[1])
 
-    feats = get_features(paths, "/kaggle/working/an2dl-challenge")
+    feats = get_features(paths, out_dir)
     X = StandardScaler().fit_transform(feats.numpy())
 
     known = sorted(set(SEED_IDS) | set(CONFIRMED_IDS))

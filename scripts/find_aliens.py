@@ -191,7 +191,7 @@ def find_aliens(cfg):
     paths = [os.path.join(img_dir, i + ext) for i in df["id"]]
     print("*****", paths[1])
 
-    feats = get_features(paths, out_dir)
+    feats = get_features(paths, "/kaggle/working/an2dl-challenge")
     X = StandardScaler().fit_transform(feats.numpy())
 
     known = sorted(set(SEED_IDS) | set(CONFIRMED_IDS))

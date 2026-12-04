@@ -78,7 +78,6 @@ def embed(model, paths, device, batch_size=32):
     for i in range(0, len(paths), batch_size):
         imgs = []
         for p in paths[i:i + batch_size]:
-            print(p)
             im = Image.open(p).convert("RGB")
             if RESIZE:
                 im = im.resize((RESIZE, RESIZE), Image.BILINEAR)
@@ -100,7 +99,7 @@ def get_features(paths, out_dir):
             return feats
     device = get_device()
     model = timm.create_model(MODEL_NAME, pretrained=True, num_classes=0).to(device).eval()
-    print("feat", paths)
+    print("feat", paths[1])
     feats = embed(model, paths, device)
     torch.save(feats, cache)
     return feats
@@ -177,18 +176,20 @@ def make_sheets(df, img_dir, out_dir, ext, score_col, prefix):
 
 
 # ----------------------------------------------------------------------------
-def find_aliens():
-    with open("config/config.yaml") as f:
-        cfg = yaml.safe_load(f)
+def find_aliens(cfg):
+   
     d = cfg["data"]
+    print(d)
     ext = ".png"
     img_dir = os.path.join(d["root"], d["train_img_dir"])
+    print(d["root"],"hell",d["train_img_dir"])
+    print(os.path)
     out_dir = cfg["output_dir"]
     os.makedirs(out_dir, exist_ok=True)
 
     df = pd.read_csv(os.path.join(d["root"], d["train_csv"]))
     paths = [os.path.join(img_dir, i + ext) for i in df["id"]]
-    print("*****", paths)
+    print("*****", paths[1])
 
     feats = get_features(paths, out_dir)
     X = StandardScaler().fit_transform(feats.numpy())

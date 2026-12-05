@@ -1,6 +1,6 @@
 import timm
 
-MODEL_NAME = "convnextv2_base.fcmae_ft_in22k_in1k"
+MODEL_NAME = "vit_base_patch14_dinov2.lvd142m"
 NUM_CLASSES = 10
 
 

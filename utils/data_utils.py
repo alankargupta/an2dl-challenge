@@ -3,7 +3,7 @@ import random
 import torch
 from PIL import Image
 from torch.utils.data import Dataset
-from torchvision import transforms
+import torchvision.transforms as T
 
 IMG_SIZE = 256  # native resolution, no downscaling
 EXT = ".png"
@@ -49,16 +49,16 @@ class FakeArtifact:
 
 def get_transforms(train):
     if train:
-        return transforms.Compose([
-            transforms.RandomResizedCrop(IMG_SIZE, scale=(0.7, 1.0), ratio=(1.0, 1.0)),  # zoom, but never stretch
-            transforms.RandomHorizontalFlip(),
-            transforms.RandomVerticalFlip(),
-            transforms.RandomRotation(180),  # galaxies have no "up"
-            transforms.ColorJitter(brightness=0.3, contrast=0.3, saturation=0.4, hue=0.1),
-            transforms.ToTensor(),
-            ChannelGain(),
-            FakeArtifact(p=0.2),
-            transforms.Normalize(MEAN, STD),
+        return T.Compose([
+        T.RandomResizedCrop(IMG_SIZE, scale=(0.7, 1.0), ratio=(1.0, 1.0)),  # zoom, but never stretch
+        T.RandomRotation(180, interpolation=T.InterpolationMode.BILINEAR),
+        T.RandomHorizontalFlip(),
+        T.RandomAffine(degrees=0, translate=(0.03, 0.03), scale=(0.9, 1.1)),
+        T.RandomApply([T.GaussianBlur(5, sigma=(0.1, 1.5))], p=0.3),
+        T.ColorJitter(brightness=0.1, contrast=0.1),  # no hue/saturation: colour is physical info
+        ChannelGain(),
+        T.ToTensor(),
+        T.Normalize(MEAN, STD),
         ])
     return transforms.Compose([
         transforms.ToTensor(),  # images are already 256x256

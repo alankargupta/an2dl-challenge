@@ -27,7 +27,7 @@ def load_split(cfg):
     # fold = k    -> fold k of folds.csv is validation, the other 4 folds are training, saved as fold{k}.pt
     d = cfg["data"]
     splits_dir = os.path.join(d["root"], d["splits_dir"])
-    fold = cfg["train"].get("fold")
+    fold = cfg["train"]["fold"]
     if fold is None:
         train_df = pd.read_csv(os.path.join(splits_dir, "train_split.csv"))
         val_df = pd.read_csv(os.path.join(splits_dir, "val_split.csv"))

@@ -8,7 +8,7 @@ data:
   seed: 42
 
 train:
-  epochs: 50
+  epochs: 35
   head_lr: 1.0e-3
   backbone_lr: 5.0e-5
   layer_decay: 0.8
@@ -19,5 +19,6 @@ train:
   batch_size: 32
   debug: false          # true only for local smoke tests
   debug_epochs: 1
+  fold: 5
 
 output_dir: outputs

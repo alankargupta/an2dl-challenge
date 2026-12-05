@@ -8,8 +8,8 @@ from tqdm import tqdm
 
 from utils.data_utils import GalaxyDataset
 from utils.metrics import weighted_f1, report
-from models.model1 import build_model, NUM_CLASSES
 from scripts.eval import evaluate
+from models.model1 import build_model, param_groups, NUM_CLASSES
 
 EMA_DECAY = 0.998  # EMA weights = average over roughly the last 1 / (1 - 0.998) = 500 steps (~5 epochs)
 
@@ -48,8 +48,8 @@ def train(cfg):
     print(f"Training {ckpt_name}: train {len(train_df)}  val {len(val_df)}")
 
     # Class weights: rare classes count more in the loss (computed on the full train split)
-    counts = torch.bincount(torch.tensor(train_df["label"].values), minlength=NUM_CLASSES)
-    class_weights = (len(train_df) / (NUM_CLASSES * counts)).float().to(device)
+    counts = torch.bincount(torch.tensor(train_df["label"].values), minlength=NUM_CLASSES).clamp(min=1)
+    class_weights = ((len(train_df) / (NUM_CLASSES * counts)) ** 0.5).float().to(device)
 
     epochs = t["epochs"]
     if t["debug"]:
@@ -63,12 +63,15 @@ def train(cfg):
                             batch_size=t["batch_size"], num_workers=4)
 
     model = build_model().to(device)
-    # EMA: a second copy of the model whose weights are a running average of the trained weights.
-    # It is smoother than the raw model, usually generalises a bit better, and is what we save.
-    ema = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(EMA_DECAY), use_buffers=True)
+    ema = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(t["ema_decay"]), use_buffers=True)
     criterion = nn.CrossEntropyLoss(weight=class_weights, label_smoothing=t["label_smoothing"])
-    optimizer = torch.optim.AdamW(model.parameters(), lr=t["lr"], weight_decay=0.05)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+
+    optimizer = torch.optim.AdamW(param_groups(
+        model, t["head_lr"], t["backbone_lr"], t["layer_decay"], t["weight_decay"]))
+    wu = min(t["warmup_epochs"], max(epochs - 1, 1))
+    warmup = torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=0.1, total_iters=wu)
+    cosine = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(epochs - wu, 1))
+    scheduler = torch.optim.lr_scheduler.SequentialLR(optimizer, [warmup, cosine], milestones=[wu])
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     ckpt_dir = os.path.join(cfg["output_dir"], "checkpoints")
@@ -85,24 +88,26 @@ def train(cfg):
             with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=use_amp):
                 loss = criterion(model(imgs), labels)
             scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             scaler.step(optimizer)
             scaler.update()
-            ema.update_parameters(model)  # update the EMA weights after every step
+            ema.update_parameters(model) # update the EMA weights after every step
             total_loss += loss.item()
         scheduler.step()
 
         # --- validate (raw model only printed for comparison, the EMA model decides what is saved) ---
-        _, raw_pred = evaluate(model, val_loader, device)
-        y_true, y_pred = evaluate(ema.module, val_loader, device)
-        raw_f1, f1 = weighted_f1(y_true, raw_pred), weighted_f1(y_true, y_pred)
+        y_true, raw_pred = evaluate(model, val_loader, device)
+        _, ema_pred = evaluate(ema.module, val_loader, device)
+        raw_f1, ema_f1 = weighted_f1(y_true, raw_pred), weighted_f1(y_true, ema_pred)
         print(f"Epoch {epoch}: loss {total_loss / len(train_loader):.4f}  "
-              f"val F1 raw {raw_f1:.4f}  EMA {f1:.4f}")
+            f"val F1 raw {raw_f1:.4f}  EMA {ema_f1:.4f}")
 
+        f1, y_pred, src = (raw_f1, raw_pred, model) if raw_f1 >= ema_f1 else (ema_f1, ema_pred, ema.module)
         if f1 > best_f1:
-            best_f1 = f1
-            best_true, best_pred = y_true, y_pred
-            torch.save(ema.module.state_dict(), os.path.join(ckpt_dir, ckpt_name))
-            print(f"  saved new best EMA model to {ckpt_name}")
+            best_f1, best_true, best_pred = f1, y_true, y_pred
+            torch.save(src.state_dict(), os.path.join(ckpt_dir, ckpt_name))
+            print(f"  saved new best to {ckpt_name} ({'raw' if src is model else 'EMA'})")
 
     print(f"Best val weighted F1 (EMA, {ckpt_name}): {best_f1:.4f}")
     report(best_true, best_pred)

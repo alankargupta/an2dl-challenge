@@ -3,7 +3,7 @@ import random
 import torch
 from PIL import Image
 from torch.utils.data import Dataset
-import torchvision.transforms as T
+import torchvision.transforms as transforms
 
 IMG_SIZE = 252  # native resolution, no downscaling
 EXT = ".png"
@@ -46,23 +46,29 @@ class FakeArtifact:
             x = x.transpose(1, 2)  # so bands/halves are horizontal or vertical
         return x
 
-
+class RandomDihedral:
+    # random 90-degree rotation + optional flip: lossless, no black corners
+    def __call__(self, x):
+        x = torch.rot90(x, random.randint(0, 3), dims=(1, 2))
+        if random.random() < 0.5:
+            x = x.flip(2)
+        return x
+    
 def get_transforms(train):
     if train:
-        return T.Compose([
-        T.RandomResizedCrop(IMG_SIZE, scale=(0.7, 1.0), ratio=(1.0, 1.0)),  # zoom, but never stretch
-        T.RandomRotation(180, interpolation=T.InterpolationMode.BILINEAR),
-        T.RandomHorizontalFlip(),
-        T.RandomAffine(degrees=0, translate=(0.03, 0.03), scale=(0.9, 1.1)),
-        T.RandomApply([T.GaussianBlur(5, sigma=(0.1, 1.5))], p=0.3),
-        T.ColorJitter(brightness=0.1, contrast=0.1),  # no hue/saturation: colour is physical info
-        T.ToTensor(),
-        T.Normalize(MEAN,STD),
-        ])
-    return T.Compose([
-        T.Resize((IMG_SIZE, IMG_SIZE)),
-        T.ToTensor(),  # images are already 256x256
-        T.Normalize(MEAN, STD),
+        return transforms.Compose([
+        transforms.RandomResizedCrop(IMG_SIZE, scale=(0.85, 1.0), ratio=(1.0, 1.0)),
+        transforms.ColorJitter(brightness=0.3, contrast=0.3, saturation=0.4, hue=0.1),
+        transforms.ToTensor(),
+        RandomDihedral(),
+        ChannelGain(),
+        FakeArtifact(p=0.1),
+        transforms.Normalize(MEAN, STD),
+])
+    return transforms.Compose([
+        transforms.Resize((IMG_SIZE, IMG_SIZE)),
+        transforms.ToTensor(),  # images are already 256x256
+        transforms.Normalize(MEAN, STD),
     ])
 
 

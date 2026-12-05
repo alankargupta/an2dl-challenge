@@ -60,9 +60,9 @@ def get_transforms(train):
         T.ToTensor(),
         T.Normalize(MEAN, STD),
         ])
-    return transforms.Compose([
-        transforms.ToTensor(),  # images are already 256x256
-        transforms.Normalize(MEAN, STD),
+    return T.Compose([
+        T.ToTensor(),  # images are already 256x256
+        T.Normalize(MEAN, STD),
     ])
 
 

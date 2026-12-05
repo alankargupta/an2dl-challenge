@@ -56,7 +56,6 @@ def get_transforms(train):
         T.RandomAffine(degrees=0, translate=(0.03, 0.03), scale=(0.9, 1.1)),
         T.RandomApply([T.GaussianBlur(5, sigma=(0.1, 1.5))], p=0.3),
         T.ColorJitter(brightness=0.1, contrast=0.1),  # no hue/saturation: colour is physical info
-        ChannelGain(),
         T.ToTensor(),
         T.Normalize(MEAN, STD),
         ])

@@ -5,7 +5,7 @@ from PIL import Image
 from torch.utils.data import Dataset
 import torchvision.transforms as T
 
-IMG_SIZE = 256  # native resolution, no downscaling
+IMG_SIZE = 252  # native resolution, no downscaling
 EXT = ".png"
 MEAN = [0.485, 0.456, 0.406]  # ImageNet values, because the model was pre-trained on ImageNet
 STD = [0.229, 0.224, 0.225]
@@ -57,9 +57,10 @@ def get_transforms(train):
         T.RandomApply([T.GaussianBlur(5, sigma=(0.1, 1.5))], p=0.3),
         T.ColorJitter(brightness=0.1, contrast=0.1),  # no hue/saturation: colour is physical info
         T.ToTensor(),
-        T.Normalize(MEAN, STD),
+        T.Normalize(MEAN,STD),
         ])
     return T.Compose([
+        T.Resize((IMG_SIZE, IMG_SIZE)),
         T.ToTensor(),  # images are already 256x256
         T.Normalize(MEAN, STD),
     ])

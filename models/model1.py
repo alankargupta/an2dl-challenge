@@ -1,14 +1,14 @@
 import timm
 import torch.nn as nn
 
-MODEL_NAME = "vit_base_patch14_dinov2.lvd142m"
+MODEL_NAME = "vit_base_patch16_dinov3.lvd1689m"
 NUM_CLASSES = 10
 
 
 def build_model(pretrained=True):
     model = timm.create_model(
         MODEL_NAME, pretrained=pretrained, num_classes=NUM_CLASSES,
-        img_size=336,           
+        img_size=256,           
         drop_path_rate=0.1,
     )
     nn.init.zeros_(model.head.weight)   # start from uniform predictions (loss = ln 10)

@@ -19,6 +19,5 @@ train:
   batch_size: 32
   debug: false          # true only for local smoke tests
   debug_epochs: 1
-  fold: 5
 
 output_dir: outputs

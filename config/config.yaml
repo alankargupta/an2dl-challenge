@@ -8,7 +8,10 @@ data:
   seed: 42
 
 train:
-  epochs: 25
+  pseudo_csv: "data/splits/pseudo.csv"
+  ckpt_glob: "pl_fold*.pt"
+  ensemble_name: ensemble_pl
+  epochs: 20
   head_lr: 1.0e-3
   backbone_lr: 5.0e-5
   layer_decay: 0.8

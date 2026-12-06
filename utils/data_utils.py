@@ -5,7 +5,7 @@ from PIL import Image
 from torch.utils.data import Dataset
 import torchvision.transforms as transforms
 
-IMG_SIZE = 256  # native resolution, no downscaling
+IMG_SIZE = 252  # native resolution, no downscaling
 EXT = ".png"
 MEAN = [0.485, 0.456, 0.406]  # ImageNet values, because the model was pre-trained on ImageNet
 STD = [0.229, 0.224, 0.225]

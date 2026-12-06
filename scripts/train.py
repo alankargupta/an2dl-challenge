@@ -3,7 +3,7 @@ import pandas as pd
 import torch
 import torch.nn as nn
 from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
-from torch.utils.data import DataLoader
+from torch.utils.data import ConcatDataset, DataLoader
 from tqdm import tqdm
 
 from utils.data_utils import GalaxyDataset
@@ -11,7 +11,7 @@ from utils.metrics import weighted_f1, report
 from scripts.eval import evaluate
 from models.model1 import build_model, param_groups, NUM_CLASSES
 
-EMA_DECAY = 0.998  # EMA weights = average over roughly the last 1 / (1 - 0.998) = 500 steps (~5 epochs)
+
 
 
 def get_device():
@@ -23,19 +23,18 @@ def get_device():
 
 
 def load_split(cfg):
-    # fold = None -> the fixed 80/20 split, saved as best.pt (same as before)
-    # fold = k    -> fold k of folds.csv is validation, the other 4 folds are training, saved as fold{k}.pt
-    d = cfg["data"]
+    # fold = None -> the fixed 80/20 split, saved as best.pt
+    # fold = k    -> fold k of folds.csv is validation, the other 4 folds are training
+    d, t = cfg["data"], cfg["train"]
     splits_dir = os.path.join(d["root"], d["splits_dir"])
-    fold = None
+    fold = t.get("fold")                       # was hard-coded to None
     if fold is None:
         train_df = pd.read_csv(os.path.join(splits_dir, "train_split.csv"))
         val_df = pd.read_csv(os.path.join(splits_dir, "val_split.csv"))
         return train_df, val_df, "best.pt"
     folds = pd.read_csv(os.path.join(splits_dir, "folds.csv"))
-    train_df = folds[folds["fold"] != fold]
-    val_df = folds[folds["fold"] == fold]
-    return train_df, val_df, f"fold{fold}.pt"
+    prefix = "pl_" if t.get("pseudo_csv") else ""     # pseudo-label models get their own file names
+    return folds[folds["fold"] != fold], folds[folds["fold"] == fold], f"{prefix}fold{fold}.pt"
 
 
 def train(cfg):
@@ -57,8 +56,13 @@ def train(cfg):
         val_df = val_df.sample(32, random_state=d["seed"])
         epochs = t["debug_epochs"]
 
-    train_loader = DataLoader(GalaxyDataset(train_df, img_dir, train=True),
-                              batch_size=t["batch_size"], shuffle=True, num_workers=4)
+    train_ds = GalaxyDataset(train_df, img_dir, train=True)
+    if t.get("pseudo_csv"):
+            pseudo_df = pd.read_csv(t["pseudo_csv"], dtype={"id": str})
+            test_dir = os.path.join(d["root"], d["test_img_dir"])
+            train_ds = ConcatDataset([train_ds, GalaxyDataset(pseudo_df, test_dir, train=True)])
+            print(f"+ {len(pseudo_df)} pseudo-labelled test images")
+    train_loader = DataLoader(train_ds, batch_size=t["batch_size"], shuffle=True, num_workers=4)
     val_loader = DataLoader(GalaxyDataset(val_df, img_dir),
                             batch_size=t["batch_size"], num_workers=4)
 

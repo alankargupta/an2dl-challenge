@@ -57,7 +57,7 @@ def predict(cfg):
 
     # Use all fold checkpoints (fold0.pt ... fold4.pt) if there are any, otherwise best.pt
     ckpt_dir = os.path.join(cfg["output_dir"], "checkpoints")
-    ckpts = sorted(glob.glob(os.path.join(ckpt_dir, "fold*.pt")))
+    ckpts = sorted(glob.glob(os.path.join(ckpt_dir, cfg["train"].get("ckpt_glob", "fold*.pt"))))
     if not ckpts:
         ckpts = [os.path.join(ckpt_dir, "best.pt")]
 
@@ -82,4 +82,4 @@ def predict(cfg):
 
     # Ensemble = average of the fold probabilities (only if there is more than one model)
     if len(prob_paths) > 1:
-        ensemble_probs(prob_paths, out_dir)
+        ensemble_probs(prob_paths, out_dir, name=cfg["train"].get("ensemble_name", "ensemble"))

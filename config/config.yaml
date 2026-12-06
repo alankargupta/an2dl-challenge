@@ -8,7 +8,7 @@ data:
   seed: 42
 
 train:
-  epochs: 35
+  epochs: 25
   head_lr: 1.0e-3
   backbone_lr: 5.0e-5
   layer_decay: 0.8

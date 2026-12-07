@@ -10,7 +10,6 @@ data:
 train:
   ckpt_glob: "pl_fold*.pt"
   ensemble_name: ensemble_pl2
-  fold: 0
   epochs: 16
   head_lr: 1.0e-3
   backbone_lr: 5.0e-5

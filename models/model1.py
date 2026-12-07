@@ -1,7 +1,7 @@
 import timm
 import torch.nn as nn
 
-MODEL_NAME = "vit_large_patch14_dinov2.lvd142m"
+MODEL_NAME = "eva02_base_patch14_224.mim_in22k"
 NUM_CLASSES = 10
 
 

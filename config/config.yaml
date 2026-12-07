@@ -8,11 +8,14 @@ data:
   seed: 42
 
 train:
-  epochs: 25
+  ckpt_glob: "pl_fold*.pt"
+  ensemble_name: ensemble_pl2
+  fold: 0
+  epochs: 16
   head_lr: 1.0e-3
   backbone_lr: 5.0e-5
-  layer_decay: 0.8
-  warmup_epochs: 2
+  layer_decay: 0.9
+  warmup_epochs: 1
   weight_decay: 0.05
   label_smoothing: 0.1
   ema_decay: 0.99

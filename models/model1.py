@@ -8,7 +8,7 @@ NUM_CLASSES = 10
 def build_model(pretrained=True):
     model = timm.create_model(
         MODEL_NAME, pretrained=pretrained, num_classes=NUM_CLASSES,
-        img_size=256,           
+        img_size=252,           
         drop_path_rate=0.1,
     )
     nn.init.zeros_(model.head.weight)   # start from uniform predictions (loss = ln 10)

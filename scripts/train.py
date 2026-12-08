@@ -10,6 +10,7 @@ from utils.data_utils import GalaxyDataset
 from utils.metrics import weighted_f1, report
 from scripts.eval import evaluate
 from models.model1 import build_model, param_groups, NUM_CLASSES
+from models.model_dual import build_model, param_groups, NUM_CLASSES   # was models.model1
 
 EMA_DECAY = 0.998  # EMA weights = average over roughly the last 1 / (1 - 0.998) = 500 steps (~5 epochs)
 

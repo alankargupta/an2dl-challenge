@@ -7,8 +7,9 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from utils.data_utils import GalaxyDataset, EXT
-from models.model1 import build_model, NUM_CLASSES
+# from models.model1 import build_model, NUM_CLASSES
 from scripts.train import get_device
+from models.model_dual import build_model, NUM_CLASSES   # was models.model1
 
 PROB_COLS = [f"p{c}" for c in range(NUM_CLASSES)]
 
